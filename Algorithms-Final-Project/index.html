@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lineup optimizer</title>
+<meta name="claude:search" content="A fantasy football lineup optimizer that picks the highest scoring QB, two RBs, two WRs, a TE and a flex player under a salary cap using dynamic programming. You edit the player pool, add or remove players, load a CSV and change the cap, and the best lineup updates on a drawn football field. Turf green with white yard lines, like a daily fantasy lineup builder.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f8f5,#0c1410);--ink:light-dark(#10201a,#e8f0eb);--muted:light-dark(#4d5f56,#9fb3a8);--turf:light-dark(#1f7a3a,#14532a);--turf2:light-dark(#238543,#175d30);--line:light-dark(#d9e2dc,#24352c);--card:light-dark(#fff,#13201a);--acc:#ff6a13}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Saira Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:28px;margin-bottom:12px}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--turf);color:#fff}
+header p{margin:6px 0 0;color:#d8eedf;max-width:62ch}
+main .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;align-items:start}
+@media(max-width:900px){main .wrap{grid-template-columns:minmax(0,1fr)}}
+.field{background:repeating-linear-gradient(90deg,var(--turf) 0 10%,var(--turf2) 10% 20%);border-radius:14px;padding:20px 16px;position:relative;overflow:hidden;border:4px solid #fff}
+.field::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 2px),rgba(255,255,255,.55) calc(10% - 2px) 10%);pointer-events:none}
+.row{display:flex;justify-content:center;gap:12px;margin:14px 0;flex-wrap:wrap;position:relative}
+.chip{background:#fff;color:#10201a;border-radius:10px;padding:8px 12px;width:150px;box-shadow:0 4px 0 rgba(0,0,0,.25);text-align:center}
+.chip b{display:block;font-family:"Saira Condensed",sans-serif;font-size:14px;color:#fff;background:#10201a;border-radius:6px;margin:-2px auto 4px;width:fit-content;padding:0 8px}
+.chip.flex b{background:var(--acc)}
+.chip .n{font-weight:600;overflow-wrap:anywhere}
+.chip small{display:block;color:#4d5f56;font-size:13px}
+.empty{color:#fff;text-align:center;padding:60px 10px;position:relative;font-size:18px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
+.stats div{border-top:3px solid var(--ink);padding-top:6px}
+.stats div:first-child{border-color:var(--acc)}
+.num{font-size:clamp(30px,4vw,44px)}
+.lbl{color:var(--muted);font-size:14px}
+.bar{height:14px;background:var(--line);border-radius:7px;margin-top:16px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--turf)}
+.note{color:var(--muted);font-size:14px;margin-top:12px}
+section.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:20px}
+label{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
+input,select,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button{cursor:pointer;background:var(--ink);color:var(--bg);border:0;font-weight:600;padding:0 16px}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.4;cursor:default}
+.capline{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.capline input{width:140px}
+form{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);gap:8px;align-items:end}
+form button{grid-column:1/-1}
+@media(max-width:500px){form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+form input,form select{width:100%}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.file{position:relative;overflow:hidden;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;padding:0 16px;min-height:44px;font-weight:600;cursor:pointer}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--muted);font-weight:600;padding:6px 4px;border-bottom:2px solid var(--line)}
+td{padding:4px;border-bottom:1px solid var(--line);vertical-align:middle}
+td input{width:100%;min-width:70px}
+tr.in td:first-child{box-shadow:inset 4px 0 0 var(--acc);padding-left:10px}
+.pos{font-family:"Saira Condensed",sans-serif;font-weight:800}
+.x{background:transparent;color:var(--muted);border:0;padding:0 10px;font-size:20px}
+.msg{min-height:22px;font-size:14px;color:var(--acc);margin-top:8px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Lineup optimizer</h1>
+<p>Finds the highest scoring QB, 2 RB, 2 WR, TE and flex under the salary cap, using dynamic programming.</p>
+</div></header>
+<main class="band"><div class="wrap">
+<div>
+<h2>Best lineup</h2>
+<div class="field" id="field"></div>
+<div class="stats">
+<div><div class="num" id="pts">0</div><div class="lbl">Projected points</div></div>
+<div><div class="num" id="sal">$0</div><div class="lbl">Total salary</div></div>
+<div><div class="num" id="left">$0</div><div class="lbl">Cap remaining</div></div>
+</div>
+<div class="bar"><i id="fill" style="width:0"></i></div>
+<p class="note" id="work"></p>
+</div>
+<div>
+<section class="panel">
+<div class="capline">
+<div><label for="cap">Salary cap ($)</label><input id="cap" type="number" min="0" max="100000" step="100"></div>
+<button class="ghost" id="undo" type="button" disabled>Undo</button>
+<button class="ghost" id="reset" type="button">Reset data</button>
+<label class="file">Load CSV<input id="csv" type="file" accept=".csv,text/csv"></label>
+</div>
+<div class="msg" id="msg"></div>
+</section>
+<section class="panel">
+<h2>Add a player</h2>
+<form id="add">
+<div><label for="nName">Name</label><input id="nName" required></div>
+<div><label for="nPos">Position</label><select id="nPos"><option>QB</option><option>RB</option><option>WR</option><option>TE</option></select></div>
+<div><label for="nSal">Salary</label><input id="nSal" type="number" min="0" step="100" required></div>
+<div><label for="nPts">Points</label><input id="nPts" type="number" step="0.1" required></div>
+<button type="submit">Add player</button>
+</form>
+</section>
+<section class="panel">
+<h2>Player pool</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Player</th><th>Pos</th><th>Salary</th><th>Points</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</div>
+</div></main>
+<script>
+{
+const STEP = 100;
+const MAX_CAP = 100000;
+const KEY = "lineup-optimizer-v1";
+const base = [
+  [1, "Morgan", "QB", 7000, 21.0],
+  [2, "Porter", "RB", 6000, 15.0],
+  [3, "Reed", "RB", 5000, 12.0],
+  [4, "Sullivan", "WR", 6500, 16.0],
+  [5, "Turner", "WR", 5500, 13.5],
+  [6, "Walsh", "TE", 4000, 9.0],
+  [7, "Bennett", "WR", 3500, 8.5]
+].map(([id, name, pos, salary, points]) => ({ id, name, pos, salary, points }));
+
+let players = [];
+let cap = 40000;
+let history = [];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = n => "$" + n.toLocaleString();
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (saved && Array.isArray(saved.players)) {
+      players = saved.players;
+      cap = saved.cap;
+      return;
+    }
+  } catch (e) {}
+  players = base.map(p => ({ ...p }));
+  cap = 40000;
+}
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ players, cap })); } catch (e) {}
+}
+
+function remember() {
+  history.push(JSON.stringify({ players, cap }));
+  if (history.length > 50) history.shift();
+}
+
+function solve(list, salaryCap) {
+  const units = Math.floor(salaryCap / STEP);
+  const at = (q, r, w, t, s) => (((q * 4 + r) * 4 + w) * 3 + t) * (units + 1) + s;
+  const size = 2 * 4 * 4 * 3 * (units + 1);
+  const pts = new Float64Array(size).fill(-1);
+  const picks = new Array(size);
+  pts[0] = 0;
+  picks[0] = [];
+  let steps = 0;
+
+  list.forEach((p, i) => {
+    const cost = Math.floor(p.salary / STEP);
+    const dq = p.pos === "QB" ? 1 : 0;
+    const dr = p.pos === "RB" ? 1 : 0;
+    const dw = p.pos === "WR" ? 1 : 0;
+    const dt = p.pos === "TE" ? 1 : 0;
+
+    for (let q = 1; q >= dq; q--)
+      for (let r = 3; r >= dr; r--)
+        for (let w = 3; w >= dw; w--)
+          for (let t = 2; t >= dt; t--)
+            for (let s = units; s >= cost; s--) {
+              steps++;
+              const from = at(q - dq, r - dr, w - dw, t - dt, s - cost);
+              if (pts[from] < 0) continue;
+              const to = at(q, r, w, t, s);
+              const value = pts[from] + p.points;
+              if (value > pts[to]) {
+                pts[to] = value;
+                picks[to] = [...picks[from], i];
+              }
+            }
+  });
+
+  let best = null;
+  for (let s = 0; s <= units; s++)
+    for (let r = 2; r < 4; r++)
+      for (let w = 2; w < 4; w++)
+        for (let t = 1; t < 3; t++) {
+          if (r + w + t !== 6) continue;
+          const c = at(1, r, w, t, s);
+          if (pts[c] > (best ? best.points : -1)) best = { points: pts[c], picks: picks[c] };
+        }
+
+  return { best, steps };
+}
+
+function choose(n, k) {
+  if (k > n) return 0;
+  let c = 1;
+  for (let i = 0; i < k; i++) c = c * (n - i) / (i + 1);
+  return Math.round(c);
+}
+
+function chip(p, slot) {
+  return `<div class="chip${slot === "FLEX" ? " flex" : ""}"><b>${slot}</b><div class="n">${esc(p.name)}</div><small>${money(p.salary)} · ${p.points.toFixed(1)} pts</small></div>`;
+}
+
+function renderField(lineup) {
+  if (!lineup) {
+    $("field").innerHTML = `<div class="empty">No valid lineup fits under this cap.<br>A lineup needs 1 QB, 2 RB, 2 WR, 1 TE and 1 more RB, WR or TE.</div>`;
+    return;
+  }
+  const byPos = pos => lineup.filter(p => p.pos === pos).sort((a, b) => b.points - a.points);
+  const qb = byPos("QB"), rb = byPos("RB"), wr = byPos("WR"), te = byPos("TE");
+  const need = { RB: 2, WR: 2, TE: 1 };
+  const flex = [...rb.slice(need.RB), ...wr.slice(need.WR), ...te.slice(need.TE)];
+  $("field").innerHTML =
+    `<div class="row">${chip(wr[0], "WR")}${chip(te[0], "TE")}${chip(wr[1], "WR")}</div>` +
+    `<div class="row">${chip(qb[0], "QB")}${flex.map(p => chip(p, "FLEX")).join("")}</div>` +
+    `<div class="row">${chip(rb[0], "RB")}${chip(rb[1], "RB")}</div>`;
+}
+
+function render() {
+  const { best, steps } = solve(players, cap);
+  const lineup = best ? best.picks.map(i => players[i]) : null;
+  const salary = lineup ? lineup.reduce((a, p) => a + p.salary, 0) : 0;
+
+  renderField(lineup);
+  $("pts").textContent = best ? best.points.toFixed(1) : "–";
+  $("sal").textContent = money(salary);
+  $("left").textContent = money(cap - salary);
+  $("fill").style.width = cap > 0 ? Math.min(100, salary / cap * 100) + "%" : "0";
+
+  const qbs = players.filter(p => p.pos === "QB").length;
+  const brute = qbs * choose(players.length - qbs, 6);
+  $("work").textContent = `Brute force would check ${brute.toLocaleString()} lineups. Dynamic programming took ${steps.toLocaleString()} steps.`;
+
+  const ids = new Set(lineup ? lineup.map(p => p.id) : []);
+  const order = { QB: 0, RB: 1, WR: 2, TE: 3 };
+  const sorted = players.map((p, i) => ({ p, i })).sort((a, b) => order[a.p.pos] - order[b.p.pos] || b.p.points - a.p.points);
+  $("rows").innerHTML = sorted.map(({ p, i }) => `<tr class="${ids.has(p.id) ? "in" : ""}">
+<td>${esc(p.name)}</td><td class="pos">${esc(p.pos)}</td>
+<td><input type="number" min="0" step="100" value="${p.salary}" data-i="${i}" data-f="salary" aria-label="Salary for ${esc(p.name)}"></td>
+<td><input type="number" step="0.1" value="${p.points}" data-i="${i}" data-f="points" aria-label="Points for ${esc(p.name)}"></td>
+<td><button class="x" data-del="${i}" aria-label="Remove ${esc(p.name)}">×</button></td></tr>`).join("");
+
+  $("cap").value = cap;
+  $("undo").disabled = history.length === 0;
+  save();
+}
+
+function parseCsv(text) {
+  const list = [];
+  const lines = text.split(/\r?\n/).slice(1);
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const f = line.split(",");
+    if (f.length < 5) continue;
+    const p = {
+      id: parseInt(f[0]),
+      name: f[1].trim(),
+      pos: f[2].trim().toUpperCase(),
+      salary: parseInt(f[3].replace("$", "")),
+      points: parseFloat(f[4])
+    };
+    if (["QB", "RB", "WR", "TE"].includes(p.pos) && !isNaN(p.id) && !isNaN(p.salary) && !isNaN(p.points)) list.push(p);
+  }
+  return list;
+}
+
+$("cap").addEventListener("change", e => {
+  const v = parseInt(e.target.value);
+  if (isNaN(v) || v < 0 || v > MAX_CAP) {
+    $("msg").textContent = `Salary cap must be between $0 and ${money(MAX_CAP)}.`;
+    e.target.value = cap;
+    return;
+  }
+  remember();
+  cap = v;
+  $("msg").textContent = "";
+  render();
+});
+
+$("rows").addEventListener("change", e => {
+  const i = e.target.dataset.i;
+  if (i === undefined) return;
+  const v = parseFloat(e.target.value);
+  if (isNaN(v) || (e.target.dataset.f === "salary" && v < 0)) {
+    $("msg").textContent = "Enter a valid number.";
+    render();
+    return;
+  }
+  remember();
+  players[i][e.target.dataset.f] = e.target.dataset.f === "salary" ? Math.round(v) : v;
+  $("msg").textContent = "";
+  render();
+});
+
+$("rows").addEventListener("click", e => {
+  const i = e.target.dataset.del;
+  if (i === undefined) return;
+  remember();
+  const gone = players.splice(i, 1)[0];
+  $("msg").textContent = `Removed ${gone.name}.`;
+  render();
+});
+
+$("add").addEventListener("submit", e => {
+  e.preventDefault();
+  const salary = parseInt($("nSal").value);
+  const points = parseFloat($("nPts").value);
+  if (!$("nName").value.trim() || isNaN(salary) || salary < 0 || isNaN(points)) {
+    $("msg").textContent = "Fill in a name, a salary of $0 or more and points.";
+    return;
+  }
+  remember();
+  const id = players.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+  players.push({ id, name: $("nName").value.trim(), pos: $("nPos").value, salary, points });
+  $("msg").textContent = `Added ${$("nName").value.trim()}.`;
+  e.target.reset();
+  render();
+});
+
+$("csv").addEventListener("change", e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  file.text().then(text => {
+    const list = parseCsv(text);
+    if (list.length === 0) {
+      $("msg").textContent = "No players found. Use columns PlayerID, PlayerName, Position, Salary, ProjectedPoints.";
+      return;
+    }
+    remember();
+    players = list;
+    $("msg").textContent = `Loaded ${list.length} players from ${file.name}.`;
+    e.target.value = "";
+    render();
+  });
+});
+
+$("undo").addEventListener("click", () => {
+  const last = history.pop();
+  if (!last) return;
+  const s = JSON.parse(last);
+  players = s.players;
+  cap = s.cap;
+  $("msg").textContent = "Undone.";
+  render();
+});
+
+$("reset").addEventListener("click", () => {
+  remember();
+  players = base.map(p => ({ ...p }));
+  cap = 40000;
+  $("msg").textContent = "Reset to baseline data.";
+  render();
+});
+
+load();
+render();
+}
+</script>
+</body>
+</html>
