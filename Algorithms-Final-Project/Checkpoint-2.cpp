@@ -7,6 +7,8 @@
 #include <vector>
 
 const int SALARY_CAP = 40000;
+const int SALARY_STEP = 100;
+const int MAX_UNITS = SALARY_CAP / SALARY_STEP;
 
 struct Player {
     int id;
@@ -16,6 +18,13 @@ struct Player {
     double points;
 };
 
+struct Cell {
+    double points;
+    std::vector<int> picks;
+};
+
+Cell dp[2][4][4][3][MAX_UNITS + 1];
+
 int main() {
     std::ifstream inFile("baseline_data.csv");
     if (!inFile.is_open()) {
@@ -23,8 +32,8 @@ int main() {
         return 1;
     }
 
-    std::vector<Player> qbs;
-    std::vector<Player> others;
+    std::vector<Player> players;
+    int qbCount = 0;
 
     std::string line;
 
@@ -71,74 +80,82 @@ int main() {
         }
 
         if (p.pos == "QB") {
-            qbs.push_back(p);
+            players.push_back(p);
+            qbCount++;
         }
         else if (p.pos == "RB" || p.pos == "WR" || p.pos == "TE") {
-            others.push_back(p);
+            players.push_back(p);
         }
     }
     inFile.close();
 
-    if (qbs.empty() || others.size() < 6) {
+    if (qbCount == 0 || players.size() - qbCount < 6) {
         std::cout << "ERROR: NOT ENOUGH PLAYERS\n";
         return 1;
+    }
+
+    for (int q = 0; q < 2; q++)
+        for (int r = 0; r < 4; r++)
+            for (int w = 0; w < 4; w++)
+                for (int t = 0; t < 3; t++)
+                    for (int s = 0; s <= MAX_UNITS; s++)
+                        dp[q][r][w][t][s].points = -1.0;
+
+    dp[0][0][0][0][0].points = 0.0;
+
+    for (int i = 0; i < players.size(); i++) {
+        Player p = players[i];
+        int cost = p.salary / SALARY_STEP;
+
+        int dq = 0, dr = 0, dw = 0, dt = 0;
+        if (p.pos == "QB") dq = 1;
+        else if (p.pos == "RB") dr = 1;
+        else if (p.pos == "WR") dw = 1;
+        else if (p.pos == "TE") dt = 1;
+
+        for (int q = 1; q >= dq; q--) {
+            for (int r = 3; r >= dr; r--) {
+                for (int w = 3; w >= dw; w--) {
+                    for (int t = 2; t >= dt; t--) {
+                        for (int s = MAX_UNITS; s >= cost; s--) {
+                            Cell& before = dp[q - dq][r - dr][w - dw][t - dt][s - cost];
+                            if (before.points < 0) {
+                                continue;
+                            }
+
+                            double newPoints = before.points + p.points;
+                            if (newPoints > dp[q][r][w][t][s].points) {
+                                dp[q][r][w][t][s].points = newPoints;
+                                dp[q][r][w][t][s].picks = before.picks;
+                                dp[q][r][w][t][s].picks.push_back(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     std::vector<Player> bestLineup;
     double bestPoints = -1.0;
     int bestSalary = 0;
 
-    int totalOthers = others.size();
+    for (int s = 0; s <= MAX_UNITS; s++) {
+        for (int r = 2; r < 4; r++) {
+            for (int w = 2; w < 4; w++) {
+                for (int t = 1; t < 3; t++) {
+                    if (r + w + t != 6) {
+                        continue;
+                    }
 
-    // Check every QB paired with every combination of 6 skill players
-    for (int q = 0; q < qbs.size(); q++) {
-        for (int i = 0; i < totalOthers; i++) {
-            for (int j = i + 1; j < totalOthers; j++) {
-                for (int k = j + 1; k < totalOthers; k++) {
-                    for (int l = k + 1; l < totalOthers; l++) {
-                        for (int m = l + 1; m < totalOthers; m++) {
-                            for (int n = m + 1; n < totalOthers; n++) {
-
-                                Player p1 = others[i];
-                                Player p2 = others[j];
-                                Player p3 = others[k];
-                                Player p4 = others[l];
-                                Player p5 = others[m];
-                                Player p6 = others[n];
-
-                                // Count roster positions
-                                int rbs = 0, wrs = 0, tes = 0;
-                                std::vector<Player> group = { p1, p2, p3, p4, p5, p6 };
-
-                                for (int idx = 0; idx < 6; idx++) {
-                                    if (group[idx].pos == "RB") rbs++;
-                                    else if (group[idx].pos == "WR") wrs++;
-                                    else if (group[idx].pos == "TE") tes++;
-                                }
-
-                                // Must have at least 2 RBs, 2 WRs, and 1 TE
-                                if (rbs < 2 || wrs < 2 || tes < 1) {
-                                    continue;
-                                }
-
-                                int currentSalary = qbs[q].salary + p1.salary + p2.salary +
-                                    p3.salary + p4.salary + p5.salary + p6.salary;
-
-                                if (currentSalary > SALARY_CAP) {
-                                    continue;
-                                }
-
-                                double currentPoints = qbs[q].points + p1.points + p2.points +
-                                    p3.points + p4.points + p5.points + p6.points;
-
-                                // Tie-breaker: higher points, or lower salary if tied
-                                if (currentPoints > bestPoints ||
-                                    (currentPoints == bestPoints && currentSalary < bestSalary)) {
-                                    bestPoints = currentPoints;
-                                    bestSalary = currentSalary;
-                                    bestLineup = { qbs[q], p1, p2, p3, p4, p5, p6 };
-                                }
-                            }
+                    Cell& cell = dp[1][r][w][t][s];
+                    if (cell.points > bestPoints) {
+                        bestPoints = cell.points;
+                        bestSalary = 0;
+                        bestLineup.clear();
+                        for (int k = 0; k < cell.picks.size(); k++) {
+                            bestLineup.push_back(players[cell.picks[k]]);
+                            bestSalary += players[cell.picks[k]].salary;
                         }
                     }
                 }
@@ -151,7 +168,6 @@ int main() {
         return 0;
     }
 
-    // Output lineup
     std::cout << "Optimal Lineup:\n";
     for (int i = 0; i < bestLineup.size(); i++) {
         std::cout << "ID: " << bestLineup[i].id
